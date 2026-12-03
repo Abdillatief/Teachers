@@ -972,16 +972,22 @@
       preview.innerHTML = `☘️ <strong>الحفظ:</strong> ${currentReportMemorization || '—'}<br>☘️ <strong>الماضي:</strong> ${currentReportReview || '—'}`;
     }
 
-    // الملاحظات تُبنى من الاختيارات، وأي كتابة يدوية من المعلم لا تُمسح
+    // الملاحظات تُبنى من المنجز الفعلي فقط، وأي كتابة يدوية من المعلم لا تُمسح
     let currentNotesMemorization = '';
+    // الواجب المقترح لا يُكتب في الملاحظات إلا عندما يضغط المعلم زر الإدراج
+    let currentNotesHomework = '';
+    let notesHomeworkApplied = false;
     const notesInputEl = document.getElementById('recNotes');
     notesInputEl?.addEventListener('input', () => {
       notesInputEl.dataset.manual = 'true';
     });
 
     function buildNotesText(memorizationText = currentNotesMemorization) {
-      if (!memorizationText) return '';
-      return currentReportReview ? `${memorizationText} | الماضي: ${currentReportReview}` : memorizationText;
+      const parts = [];
+      if (memorizationText) parts.push(memorizationText);
+      if (currentReportReview) parts.push(`الماضي: ${currentReportReview}`);
+      if (notesHomeworkApplied && currentNotesHomework) parts.push(currentNotesHomework);
+      return parts.join(' | ');
     }
 
     // خانة الماضي داخل الاقتراح الذكي: اختيار السورة وآخر آية، والاقتراح لا يمسح تعديل المعلم
@@ -1305,8 +1311,10 @@
       const dirLabel = isDescending ? 'عمودي (من جزء عم إلى البقرة)' : 'أفقي (من البقرة إلى الناس)';
 
       let autoWrittenText = '';
+      let memorizationSentence = '';
       if (isFullSurah) {
-        autoWrittenText = `حفظ سورة ${surah.name} كاملة (من الآية 1 إلى ${surah.verses}) | الواجب المقترح: ${suggestion.text}`;
+        memorizationSentence = `حفظ سورة ${surah.name} كاملة (من الآية 1 إلى ${surah.verses})`;
+        autoWrittenText = `${memorizationSentence} | الواجب المقترح: ${suggestion.text}`;
         if (smartQuranSuggestionText) {
           smartQuranSuggestionText.innerHTML = `
             <strong>المنجز اليوم:</strong> تم تحديد إكمال سورة <strong style="color: var(--primary-color);">${surah.name}</strong> كاملة.<br>
@@ -1321,7 +1329,8 @@
         const startVerse = (previousSurahId === surahId && previousEnd > 0 && previousEnd < currentVerse)
           ? previousEnd + 1
           : Math.max(1, currentVerse - (suggestion.verseIncrement || 1) + 1);
-        autoWrittenText = `حفظ سورة ${surah.name} من الآية ${startVerse} إلى ${currentVerse} | الواجب المقترح: ${suggestion.text}`;
+        memorizationSentence = `حفظ سورة ${surah.name} من الآية ${startVerse} إلى ${currentVerse}`;
+        autoWrittenText = `${memorizationSentence} | الواجب المقترح: ${suggestion.text}`;
         if (smartQuranSuggestionText) {
           smartQuranSuggestionText.innerHTML = `
             <strong>المنجز اليوم:</strong> سورة <strong style="color: var(--primary-color);">${surah.name}</strong> من الآية <strong style="color: var(--primary-color);">${startVerse}</strong> إلى <strong style="color: var(--primary-color);">${currentVerse}</strong>.<br>
@@ -1330,7 +1339,8 @@
           `;
         }
       } else {
-        autoWrittenText = `حفظ سورة ${surah.name} | الواجب المقترح: ${suggestion.text}`;
+        memorizationSentence = `حفظ سورة ${surah.name}`;
+        autoWrittenText = `${memorizationSentence} | الواجب المقترح: ${suggestion.text}`;
         if (smartQuranSuggestionText) {
           smartQuranSuggestionText.innerHTML = `
             <strong>السورة المحددة:</strong> سورة <strong style="color: var(--primary-color);">${surah.name}</strong>.<br>
@@ -1353,8 +1363,9 @@
       currentReportReview = reviewPicker.getText() || reviewSuggestion.text;
       renderSmartReportPreview();
 
-      // الملاحظات تُكتب من الاختيارات الفعلية: الحفظ + الماضي + الواجب المقترح
-      currentNotesMemorization = autoWrittenText;
+      // الملاحظات تُكتب من المنجز الفعلي (الحفظ + الماضي)، والواجب المقترح لا يُدرج تلقائياً
+      currentNotesMemorization = memorizationSentence;
+      currentNotesHomework = suggestion.text ? `الواجب المقرر: ${suggestion.text}` : '';
       const notesAutoText = buildNotesText();
       if (notesInputEl && notesInputEl.dataset.manual !== 'true') {
         notesInputEl.value = notesAutoText;
@@ -1369,10 +1380,11 @@
         btnApplySmartSuggestion.onclick = (e) => {
           e.preventDefault();
           if (notesInputEl) {
+            notesHomeworkApplied = true;
             notesInputEl.dataset.manual = 'false';
-            notesInputEl.value = notesAutoText;
+            notesInputEl.value = buildNotesText();
           }
-          Toast.success("تم إدراج الواجب والمنهج التلقائي في حقل الملاحظات!");
+          Toast.success("تم إدراج الواجب المقترح في حقل الملاحظات");
         };
       }
     }
@@ -1447,6 +1459,7 @@
       if (smartFullSurahCheckbox) smartFullSurahCheckbox.checked = false;
       // طالب جديد ⇒ رجّع خانة الماضي والملاحظات للاقتراح التلقائي بدل تعديل الطالب السابق
       reviewPicker.resetManual();
+      notesHomeworkApplied = false;
       if (notesInputEl) notesInputEl.dataset.manual = 'false';
 
       // حساب الاقتراح وكتابة الملاحظات فورياً
