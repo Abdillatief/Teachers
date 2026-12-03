@@ -5,7 +5,8 @@ import { openExternalUrl } from './medianBridge.js';
  * تقارير الحصص على واتساب — أكاديمية سبيل
  *
  * - كل طالب له جروبه الخاص، ورابط الدعوة محفوظ في مستنده: students.whatsappGroupLink
- * - بعد تسجيل الحصة يُبنى التقرير من قالب الأكاديمية، ويُنسخ ثم يُفتح جروب الطالب
+ * - بعد تسجيل الحصة يظهر تنبيه فيه زر «عرض التقرير» — التقرير اختياري ولا يُفرض على المعلم
+ * - داخل التقرير: «نسخ فقط» أو «نسخ وإرسال» (نسخ النص وفتح جروب الطالب)
  * - حصة المجموعة تنتج تقريراً مستقلاً لكل طالب حاضر، كل واحد إلى جروبه
  */
 
@@ -136,7 +137,7 @@ function ensureModalDom() {
         <div id="srList" style="padding:1rem 1.15rem; overflow-y:auto; display:flex; flex-direction:column; gap:.85rem;"></div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.8rem 1.15rem; border-top:1px solid var(--border-color); flex-wrap:wrap;">
-          <span style="font-size:.72rem; color:var(--text-muted);">يُنسخ التقرير ويُفتح جروب الطالب — الصقه وأرسله.</span>
+          <span style="font-size:.72rem; color:var(--text-muted);">«نسخ فقط» ينسخ التقرير، و«نسخ وإرسال» يفتح جروب الطالب بعد النسخ.</span>
           <button type="button" id="srDismiss" class="btn btn-secondary" style="font-size:.82rem;">إغلاق</button>
         </div>
       </div>
@@ -189,10 +190,13 @@ export function showStudentReportsModal({ items = [], onSaveLink = null, title =
           </div>
         </div>
 
-        <button type="button" class="sr-send btn btn-primary" style="margin-top:.55rem; width:100%; justify-content:center; background:#25D366; border-color:#25D366; color:#fff; font-weight:800; font-size:.82rem; display:flex; align-items:center; gap:.35rem;">
-          <i data-lucide="send" style="width:14px; height:14px;"></i>
-          <span>نسخ وفتح جروب الطالب</span>
-        </button>
+        <div style="display:flex; gap:.4rem; margin-top:.55rem; flex-wrap:wrap;">
+          <button type="button" class="sr-copy btn btn-secondary" style="flex:1; min-width:130px; justify-content:center; font-size:.8rem; font-weight:700;">نسخ فقط</button>
+          <button type="button" class="sr-send btn btn-primary" style="flex:1; min-width:150px; justify-content:center; background:#25D366; border-color:#25D366; color:#fff; font-weight:800; font-size:.8rem; display:flex; align-items:center; justify-content:center; gap:.35rem;">
+            <i data-lucide="send" style="width:14px; height:14px;"></i>
+            <span>نسخ وإرسال</span>
+          </button>
+        </div>
       </div>
     `;
 
@@ -202,6 +206,7 @@ export function showStudentReportsModal({ items = [], onSaveLink = null, title =
     const linkBox = card.querySelector('.sr-link-box');
     const linkInput = card.querySelector('.sr-link');
     const saveBtn = card.querySelector('.sr-save');
+    const copyBtn = card.querySelector('.sr-copy');
     const sendBtn = card.querySelector('.sr-send');
     const statusBadge = card.querySelector('.sr-status');
 
@@ -239,6 +244,18 @@ export function showStudentReportsModal({ items = [], onSaveLink = null, title =
       }
     });
 
+    copyBtn.addEventListener('click', async () => {
+      const message = textarea.value.trim();
+      if (!message) {
+        Toast.warning('نص التقرير فارغ.');
+        return;
+      }
+      const copied = await copyReportText(message);
+      Toast.success(copied
+        ? `تم نسخ تقرير ${studentName} ✅`
+        : 'تعذر النسخ التلقائي — حدد النص وانسخه يدوياً.');
+    });
+
     sendBtn.addEventListener('click', async () => {
       const message = textarea.value.trim();
       if (!message) {
@@ -264,4 +281,61 @@ export function showStudentReportsModal({ items = [], onSaveLink = null, title =
   const close = () => { modal.style.display = 'none'; };
   document.getElementById('srClose').onclick = close;
   document.getElementById('srDismiss').onclick = close;
+}
+
+const PROMPT_ID = 'sessionReportPrompt';
+
+// آخر تقرير جاهز — يبقى محفوظاً حتى يطلبه المعلم أو يسجّل حصة جديدة
+let pendingReport = null;
+
+function ensurePromptDom() {
+  if (document.getElementById(PROMPT_ID)) return;
+
+  document.body.insertAdjacentHTML('beforeend', `
+    <div id="${PROMPT_ID}" style="display:none; position:fixed; left:50%; bottom:1rem; transform:translateX(-50%); z-index:10040; width:min(560px, calc(100% - 1.5rem)); background:var(--bg-secondary, #fff); border:1px solid var(--border-color); border-radius:12px; box-shadow:0 14px 34px rgba(15,23,42,.18); padding:.75rem .9rem; align-items:center; gap:.6rem; flex-wrap:wrap;">
+      <div style="flex:1; min-width:170px;">
+        <strong style="display:block; font-size:.85rem; font-weight:800; color:var(--text-primary);">تم تسجيل الحصة ✅</strong>
+        <span id="srpText" style="font-size:.72rem; color:var(--text-muted);">تقرير الحصة جاهز — افتحه فقط لو حابب تشاركه.</span>
+      </div>
+      <button type="button" id="srpOpen" class="btn btn-primary" style="font-size:.8rem; font-weight:800;">عرض التقرير</button>
+      <button type="button" id="srpDismiss" class="btn btn-secondary" style="font-size:.8rem;">إغلاق</button>
+    </div>
+  `);
+}
+
+/**
+ * يعرض تنبيهاً غير معطّل بعد تسجيل الحصة، ومنه يفتح المعلم التقرير لو أراد.
+ * التقرير لم يعد يظهر تلقائياً بعد كل حصة.
+ *
+ * @param {Object} options - نفس خيارات showStudentReportsModal
+ */
+export function offerSessionReport({ items = [], onSaveLink = null, title = '' } = {}) {
+  if (!items.length) return;
+
+  pendingReport = { items, onSaveLink, title };
+  ensurePromptDom();
+
+  const prompt = document.getElementById(PROMPT_ID);
+  const text = document.getElementById('srpText');
+  const openBtn = document.getElementById('srpOpen');
+  const dismissBtn = document.getElementById('srpDismiss');
+
+  if (text) {
+    text.textContent = items.length > 1
+      ? `تقرير ${items.length} طلاب جاهز — افتحه فقط لو حابب تشاركه.`
+      : `تقرير ${items[0].studentName || 'الطالب'} جاهز — افتحه فقط لو حابب تشاركه.`;
+  }
+
+  openBtn.onclick = () => {
+    prompt.style.display = 'none';
+    if (!pendingReport) return;
+    showStudentReportsModal(pendingReport);
+  };
+
+  dismissBtn.onclick = () => {
+    prompt.style.display = 'none';
+  };
+
+  prompt.style.display = 'flex';
+  if (window.lucide) window.lucide.createIcons();
 }

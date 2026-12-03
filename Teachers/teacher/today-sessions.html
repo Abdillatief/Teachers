@@ -429,7 +429,7 @@
     import { quranSurahs, getNextHomeworkSuggestion, getReviewSuggestion } from '../assets/js/shared/utils/quranData.js';
     import { createReviewPicker } from '../assets/js/shared/utils/quranReviewPicker.js';
     import { populateGroupSelect, renderGroupSessionUI, executeGroupSessionSubmit } from '../assets/js/features/groups/groupSessionHandler.js';
-    import { formatSessionReportDate, showStudentReportsModal, buildCircleNumberLabel } from '../assets/js/shared/utils/sessionReport.js';
+    import { formatSessionReportDate, offerSessionReport, buildCircleNumberLabel } from '../assets/js/shared/utils/sessionReport.js';
     import { openRecordGroupSessionModal, openGroupSessionDetailsModal } from '../assets/js/features/groups/groupSessionModal.js';
     import { notifyAdminSessionRecorded } from '../assets/js/shared/utils/adminNotificationService.js';
     import { DraftManager } from '../assets/js/shared/utils/draftManager.js';
@@ -1723,7 +1723,7 @@
               });
 
             if (reportItems.length > 0) {
-              showStudentReportsModal({
+              offerSessionReport({
                 items: reportItems,
                 title: `${selectedGroup.name || 'المجموعة'} — ${reportItems.length} طالب`,
                 onSaveLink: (item, link) => saveStudentWhatsAppGroupLink(item.studentId, link)
@@ -1937,7 +1937,7 @@
           const reviewText = currentReportReview;
           const circleNumber = reportCircleNumber;
 
-          showStudentReportsModal({
+          offerSessionReport({
             items: [{
               studentId: targetStudentId,
               studentName: studentDisplayName,
