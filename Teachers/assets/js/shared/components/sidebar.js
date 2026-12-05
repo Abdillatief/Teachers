@@ -244,14 +244,14 @@ export function renderSidebar(activePage, role) {
       ${todayWidgetHtml}
     </div>
     
-    <div class="sidebar-footer" style="display: flex; gap: 0.45rem;">
-      <button class="btn btn-secondary" id="logoutBtn" style="flex: 1; color: var(--danger); border-color: rgba(239, 68, 68, 0.2); justify-content: center; font-weight: 600;">
-        <i data-lucide="log-out" style="width: 16px; height: 16px;"></i>
-        <span>تسجيل الخروج</span>
-      </button>
-      <button class="btn btn-secondary" id="switchAccountBtn" style="flex: 1; justify-content: center; font-weight: 600;" title="الدخول بحساب آخر سجّل على هذا الجهاز">
+    <div class="sidebar-footer" style="display: flex; flex-direction: column; gap: 0.45rem;">
+      <button class="btn btn-secondary" id="switchAccountBtn" style="width: 100%; justify-content: center; font-weight: 600;" title="الدخول بحساب آخر سجّل على هذا الجهاز">
         <i data-lucide="users" style="width: 16px; height: 16px;"></i>
         <span>تغيير الحساب</span>
+      </button>
+      <button class="btn btn-secondary" id="logoutBtn" style="width: 100%; color: var(--danger); border-color: rgba(239, 68, 68, 0.2); justify-content: center; font-weight: 600;">
+        <i data-lucide="log-out" style="width: 16px; height: 16px;"></i>
+        <span>تسجيل الخروج</span>
       </button>
     </div>
   `;
