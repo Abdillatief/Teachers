@@ -1,9 +1,9 @@
 {
-  "versionCode": 12,
-  "versionName": "2.1",
+  "versionCode": 13,
+  "versionName": "2.2",
   "downloadPage": "/download.html",
   "downloadUrl": "/downloads/sabeel-academy.apk",
-  "releasedAt": "2026-12-05T15:22:15.117Z",
-  "sizeBytes": 9029502,
-  "sha256": "7a29f9e02fc37312acabb8727c3694850982fbee3a13fe0f93ee22688bd3b24c"
+  "releasedAt": "2026-12-05T15:39:22.289Z",
+  "sizeBytes": 9029766,
+  "sha256": "3f7d5a7a50f80e0e117ad543f2bf27866bdd68e914e4750860d60cd7e886b3f1"
 }
