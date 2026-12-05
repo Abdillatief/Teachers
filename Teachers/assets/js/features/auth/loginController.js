@@ -11,6 +11,7 @@ import { doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.14
 import { Toast } from '../../shared/utils/toast.js';
 import { logTeacherActivity, logTeacherAttendance } from '../../shared/utils/activityLogger.js';
 import { isMedianApp } from '../../shared/utils/medianBridge.js';
+import { consumePendingSwitchEmail } from '../../shared/utils/accountSwitcher.js';
 import { loginAndSyncOneSignal } from '../../shared/services/oneSignalManager.js';
 import { getFirstAllowedSupervisorPage } from './authService.js';
 import {
@@ -316,6 +317,18 @@ document.addEventListener('DOMContentLoaded', () => {
   if (rememberedEmail && emailInput) {
     const cleanDisplayEmail = rememberedEmail.replace(/@gmail\.com$/i, '');
     emailInput.value = cleanDisplayEmail;
+  }
+
+  // زر «تغيير الحساب»: يفتح شاشة الدخول ببريد الحساب المطلوب جاهزاً
+  const switchToEmail = consumePendingSwitchEmail();
+  if (switchToEmail) {
+    const cleanSwitchEmail = switchToEmail.replace(/@gmail\.com$/i, '');
+    if (emailInput) emailInput.value = cleanSwitchEmail;
+    if (passwordInput) {
+      passwordInput.value = '';
+      setTimeout(() => passwordInput.focus(), 350);
+    }
+    Toast.info(`تم اختيار الحساب (${cleanSwitchEmail}) — أدخل كلمة المرور للمتابعة.`);
   }
 
   // Toggle password visibility

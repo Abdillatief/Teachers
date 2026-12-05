@@ -1310,11 +1310,9 @@
 
       const dirLabel = isDescending ? 'عمودي (من جزء عم إلى البقرة)' : 'أفقي (من البقرة إلى الناس)';
 
-      let autoWrittenText = '';
       let memorizationSentence = '';
       if (isFullSurah) {
         memorizationSentence = `حفظ سورة ${surah.name} كاملة (من الآية 1 إلى ${surah.verses})`;
-        autoWrittenText = `${memorizationSentence} | الواجب المقترح: ${suggestion.text}`;
         if (smartQuranSuggestionText) {
           smartQuranSuggestionText.innerHTML = `
             <strong>المنجز اليوم:</strong> تم تحديد إكمال سورة <strong style="color: var(--primary-color);">${surah.name}</strong> كاملة.<br>
@@ -1330,7 +1328,6 @@
           ? previousEnd + 1
           : Math.max(1, currentVerse - (suggestion.verseIncrement || 1) + 1);
         memorizationSentence = `حفظ سورة ${surah.name} من الآية ${startVerse} إلى ${currentVerse}`;
-        autoWrittenText = `${memorizationSentence} | الواجب المقترح: ${suggestion.text}`;
         if (smartQuranSuggestionText) {
           smartQuranSuggestionText.innerHTML = `
             <strong>المنجز اليوم:</strong> سورة <strong style="color: var(--primary-color);">${surah.name}</strong> من الآية <strong style="color: var(--primary-color);">${startVerse}</strong> إلى <strong style="color: var(--primary-color);">${currentVerse}</strong>.<br>
@@ -1340,7 +1337,6 @@
         }
       } else {
         memorizationSentence = `حفظ سورة ${surah.name}`;
-        autoWrittenText = `${memorizationSentence} | الواجب المقترح: ${suggestion.text}`;
         if (smartQuranSuggestionText) {
           smartQuranSuggestionText.innerHTML = `
             <strong>السورة المحددة:</strong> سورة <strong style="color: var(--primary-color);">${surah.name}</strong>.<br>
@@ -1350,8 +1346,9 @@
         }
       }
 
-      // احتساب الاقتراح الذكي داخل تقرير الواتساب + توقّع الماضي تلقائياً
-      currentReportMemorization = autoWrittenText;
+      // تقرير الواتساب يعرض المنجز الفعلي فقط، والواجب المقترح لا يظهر فيه
+      // ويُدرج في الملاحظات فقط عند ضغط المعلم زر الإدراج.
+      currentReportMemorization = memorizationSentence;
       const reviewSuggestion = getReviewSuggestion({
         surahId,
         lastVerse: isFullSurah ? surah.verses : currentVerse,

@@ -1,5 +1,6 @@
 import '../../shared/utils/jsonShield.js';
 import { auth, db } from '../../config/firebase.js';
+import { rememberRecentAccount } from '../../shared/utils/accountSwitcher.js';
 import { getDoc, doc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { Toast } from '../../shared/utils/toast.js';
 import {
@@ -322,6 +323,17 @@ export function protectRoute(requiredRole, requiredPermission = null) {
 }
 
 function updateStoredSession(uid, userData, role, status, permissions) {
+  // يتيح زر «تغيير الحساب» في الشريط الجانبي: نتذكر آخر الحسابات التي دخلت على الجهاز
+  try {
+    rememberRecentAccount({
+      uid,
+      email: userData?.email || '',
+      name: userData?.name || '',
+      role: role || userData?.role || ''
+    });
+  } catch (accErr) {
+    console.warn('[AuthService] Could not remember recent account:', accErr);
+  }
   try {
     sessionStorage.setItem('sabeel_user_session', JSON.stringify({
       uid: String(uid || ''),

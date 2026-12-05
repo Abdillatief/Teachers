@@ -1,6 +1,8 @@
 import { auth, db } from '../../config/firebase.js';
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { showCustomConfirm } from '../utils/helpers.js';
+import { getRecentAccountsExcept, roleLabel, setPendingSwitchEmail } from '../utils/accountSwitcher.js';
+import { Toast } from '../utils/toast.js';
 import { renderBottomNav } from './bottomNav.js';
 import { dataStore } from '../data/dataStore.js';
 import {
@@ -242,10 +244,14 @@ export function renderSidebar(activePage, role) {
       ${todayWidgetHtml}
     </div>
     
-    <div class="sidebar-footer">
-      <button class="btn btn-secondary" id="logoutBtn" style="width: 100%; color: var(--danger); border-color: rgba(239, 68, 68, 0.2); justify-content: center; font-weight: 600;">
+    <div class="sidebar-footer" style="display: flex; gap: 0.45rem;">
+      <button class="btn btn-secondary" id="logoutBtn" style="flex: 1; color: var(--danger); border-color: rgba(239, 68, 68, 0.2); justify-content: center; font-weight: 600;">
         <i data-lucide="log-out" style="width: 16px; height: 16px;"></i>
         <span>تسجيل الخروج</span>
+      </button>
+      <button class="btn btn-secondary" id="switchAccountBtn" style="flex: 1; justify-content: center; font-weight: 600;" title="الدخول بحساب آخر سجّل على هذا الجهاز">
+        <i data-lucide="users" style="width: 16px; height: 16px;"></i>
+        <span>تغيير الحساب</span>
       </button>
     </div>
   `;
@@ -294,6 +300,19 @@ export function renderSidebar(activePage, role) {
       }
     });
   });
+
+  // Bind switch-account action (الحسابات الأخرى المسجلة على هذا الجهاز)
+  const switchAccountBtn = sidebarEl.querySelector('#switchAccountBtn');
+  if (switchAccountBtn) {
+    const currentUid = parsedSession?.uid ? String(parsedSession.uid) : '';
+    switchAccountBtn.addEventListener('click', () => {
+      if (!getRecentAccountsExcept(currentUid).length) {
+        Toast.info('لا يوجد حساب آخر مسجّل على هذا الجهاز — سجّل الدخول به مرة واحدة ليظهر هنا.');
+        return;
+      }
+      openAccountSwitcherModal(currentUid);
+    });
+  }
 
   // Bind logout action
   const logoutBtn = sidebarEl.querySelector('#logoutBtn');
@@ -875,6 +894,84 @@ function initSidebarBadgeCounts(role) {
     });
     unsubscribeBadgesList.push(unsubSelfUser);
   }
+}
+
+const ACCOUNT_SWITCH_MODAL_ID = 'accountSwitcherModal';
+
+function escapeAccountHtml(value) {
+  return String(value === undefined || value === null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * قائمة الحسابات الأخرى التي سجّلت الدخول على هذا الجهاز، للتبديل إليها مباشرة.
+ * التبديل يسجّل الخروج ويفتح شاشة الدخول ببريد الحساب المختار جاهزاً.
+ */
+function openAccountSwitcherModal(currentUid) {
+  const accounts = getRecentAccountsExcept(currentUid);
+  document.getElementById(ACCOUNT_SWITCH_MODAL_ID)?.remove();
+  if (!accounts.length) return;
+
+  const overlay = document.createElement('div');
+  overlay.id = ACCOUNT_SWITCH_MODAL_ID;
+  overlay.className = 'modal-overlay';
+  overlay.style.cssText = 'display:flex; position:fixed; inset:0; z-index:10060; background:rgba(15,23,42,.6); align-items:center; justify-content:center; padding:1rem;';
+  overlay.innerHTML = `
+    <div class="card" style="width:100%; max-width:430px; margin:0; overflow:hidden;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.9rem 1.1rem; border-bottom:1px solid var(--border-color);">
+        <div>
+          <h3 style="margin:0; font-size:.95rem; font-weight:800; color:var(--text-primary);">تغيير الحساب</h3>
+          <span style="font-size:.72rem; color:var(--text-muted);">اختر حساباً سجّل على هذا الجهاز — ستُدخل كلمة مروره فقط.</span>
+        </div>
+        <button type="button" id="acsClose" style="background:transparent; border:none; cursor:pointer; color:var(--text-muted); display:flex;">
+          <i data-lucide="x" style="width:20px; height:20px;"></i>
+        </button>
+      </div>
+      <div style="padding:.85rem 1.1rem; display:flex; flex-direction:column; gap:.5rem; max-height:60vh; overflow-y:auto;">
+        ${accounts.map((acc, index) => `
+          <button type="button" class="acs-account" data-index="${index}" style="display:flex; align-items:center; gap:.65rem; width:100%; text-align:right; padding:.65rem .75rem; border:1px solid var(--border-color); border-radius:10px; background:var(--bg-primary); cursor:pointer;">
+            <span style="width:34px; height:34px; border-radius:50%; background:var(--primary-light); color:var(--primary-color); display:flex; align-items:center; justify-content:center; font-weight:800; flex-shrink:0;">${escapeAccountHtml((acc.name || acc.email || 'ح').trim().charAt(0))}</span>
+            <span style="flex:1; min-width:0;">
+              <span style="display:block; font-size:.86rem; font-weight:800; color:var(--text-primary);">${escapeAccountHtml(acc.name || acc.email || 'حساب')}</span>
+              <span style="display:block; font-size:.72rem; color:var(--text-muted); direction:ltr; text-align:right;">${escapeAccountHtml(acc.email || '')}</span>
+            </span>
+            ${acc.role ? `<span class="badge badge-secondary" style="font-size:.68rem; font-weight:800; flex-shrink:0;">${escapeAccountHtml(roleLabel(acc.role))}</span>` : ''}
+          </button>
+        `).join('')}
+      </div>
+      <div style="padding:.7rem 1.1rem; border-top:1px solid var(--border-color); display:flex; justify-content:flex-end;">
+        <button type="button" id="acsCancel" class="btn btn-secondary" style="font-size:.82rem;">إلغاء</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+  if (window.lucide) try { window.lucide.createIcons(); } catch {}
+
+  const close = () => overlay.remove();
+  overlay.querySelector('#acsClose')?.addEventListener('click', close);
+  overlay.querySelector('#acsCancel')?.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+  overlay.querySelectorAll('.acs-account').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const account = accounts[parseInt(btn.getAttribute('data-index'), 10)];
+      if (!account) return;
+      btn.disabled = true;
+      setPendingSwitchEmail(account.email || '');
+      try {
+        sessionStorage.removeItem('sabeel_user_session');
+        await auth.signOut();
+      } catch (err) {
+        console.warn('Sign out before account switch failed:', err);
+      }
+      window.location.href = '/index.html?switch=1';
+    });
+  });
 }
 
 
