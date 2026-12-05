@@ -1606,7 +1606,7 @@
           let sessionsCount = 0;
           unarchivedSess.forEach(s => {
             const isTrial = s.type === "trial" || s.sessionType === "trial" || s.isTrial === true;
-            const isCompleted = s.status === "completed";
+            const isCompleted = s.status === "completed" || s.status === "compensatory";
             const isUnexcusedAbsent = s.status === "student_absent" && s.absenceType === "unexcused";
             const isApproved = s.approved === true;
             const isTrialSubscribed = isTrial ? s.trialSubscribed === true : true;

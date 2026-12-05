@@ -251,7 +251,7 @@ export function reconcileTeacherCurrentSalary(teacher, allSessions, groups, stud
     }
 
     // Check 5: Status completion or unexcused absence
-    const isCompleted = session.status === "completed";
+    const isCompleted = session.status === "completed" || session.status === "compensatory";
     const isUnexcusedAbsent = session.status === "student_absent" && session.absenceType === "unexcused";
 
     if (!isCompleted && !isUnexcusedAbsent) {
@@ -290,7 +290,7 @@ export function reconcileTeacherCurrentSalary(teacher, allSessions, groups, stud
       rate: sessionRate,
       cost: sessionCost,
       isGroup,
-      statusLabel: isCompleted ? 'حاضر ومكتمل' : 'غياب طالب غير مبرر'
+      statusLabel: session.status === 'compensatory' ? 'حصة تعويضية' : (isCompleted ? 'حاضر ومكتمل' : 'غياب طالب غير مبرر')
     });
   });
 
@@ -491,7 +491,7 @@ export function reconcileArchiveRecord(archiveDoc, allSessions, teacher) {
       return;
     }
 
-    const isCompleted = session.status === "completed";
+    const isCompleted = session.status === "completed" || session.status === "compensatory";
     const isUnexcusedAbsent = session.status === "student_absent" && session.absenceType === "unexcused";
     const isApproved = session.approved === true;
 
@@ -549,6 +549,15 @@ export function reconcileArchiveRecord(archiveDoc, allSessions, teacher) {
   const hoursDiff = parseFloat((recomputedHours - archivedHours).toFixed(1));
   const sessionsDiff = recomputedSessionsCount - archivedSessionsCount;
 
+  // حصص تعويضية معتمدة أُرشفت في شهر سابق بدون احتسابها في الراتب
+  // (خلل محرك الرواتب القديم الذي كان يستبعد حالة compensatory نهائيًا)
+  const missedCompensatorySessions = recomputedSessionsList.filter(item =>
+    item.session.status === 'compensatory' &&
+    item.session.salaryCalculated !== true &&
+    (item.session.archived === true || item.session.paid === true)
+  );
+  const missedCompensatoryAmount = Math.round(missedCompensatorySessions.reduce((sum, item) => sum + item.cost, 0));
+
   // Identify post-archive sessions
   let postArchiveSessions = recomputedSessionsList.filter(item => item.isPostArchive);
 
@@ -572,7 +581,11 @@ export function reconcileArchiveRecord(archiveDoc, allSessions, teacher) {
   let integrityLabel = 'مطابق للأرشيف 100% 🟢';
   let integrityExplanation = 'البيانات التاريخية لجلسات قاعدة البيانات تتطابق بالكامل مع المبلغ والمستند المؤرشف.';
 
-  if (Math.abs(amountDiff) > 10 || Math.abs(sessionsDiff) > 0) {
+  if (missedCompensatorySessions.length > 0) {
+    integrityStatus = 'critical_discrepancy';
+    integrityLabel = 'حقوق تعويضية غير محتسبة 🔴';
+    integrityExplanation = `يوجد ${missedCompensatorySessions.length} حصة تعويضية معتمدة بقيمة ${missedCompensatoryAmount} ج.م أُرشفت ضمن هذا الشهر دون احتسابها في الراتب — يلزم مراجعتها وصرفها كدفعة إضافية للمعلم.`;
+  } else if (Math.abs(amountDiff) > 10 || Math.abs(sessionsDiff) > 0) {
     if (Math.abs(amountDiff) <= 150 && archiveDoc.notes && (archiveDoc.notes.includes('حافز') || archiveDoc.notes.includes('خصم') || archiveDoc.notes.includes('تعديل'))) {
       integrityStatus = 'acceptable_discrepancy';
       integrityLabel = 'فروقات مسواة بالأرشيف 🟡';
@@ -618,6 +631,8 @@ export function reconcileArchiveRecord(archiveDoc, allSessions, teacher) {
     amountDiff,
     hoursDiff,
     sessionsDiff,
+    missedCompensatorySessions,
+    missedCompensatoryAmount,
     matchingSessionsCount: matchingSessions.length,
     recomputedSessionsList,
     postArchiveSessions,

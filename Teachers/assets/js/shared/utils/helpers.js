@@ -216,7 +216,7 @@ export function calculateTeacherSalaryAdvanced(sessions, teacher, rangeType = 'a
       return;
     }
 
-    const isCompleted = session.status === "completed";
+    const isCompleted = session.status === "completed" || session.status === "compensatory";
     const isUnexcusedAbsent = session.status === "student_absent" && session.absenceType === "unexcused";
     const isApproved = session.approved === true;
 
@@ -282,7 +282,7 @@ export function calculateTeacherSalaryAdvanced(sessions, teacher, rangeType = 'a
         cost: sessionCost,
         status: session.status,
         absenceType: session.absenceType || '',
-        statusLabel: isCompleted ? 'حاضر ومكتمل ✅' : 'غياب غير مبرر 🔴',
+        statusLabel: session.status === 'compensatory' ? 'حصة تعويضية 🔁' : (isCompleted ? 'حاضر ومكتمل ✅' : 'غياب غير مبرر 🔴'),
         isCarriedOver: isSessionCarried,
         carriedOverNote: carriedNote,
         carriedOverMonthNum: carriedMonthNum,
@@ -327,7 +327,7 @@ export function aggregateMonthlySalaryHistory(sessions, teacher) {
     if (session.type === "trial" && (session.approved !== true || session.trialSubscribed !== true)) return;
     const yearMonth = session.date.substring(0, 7); // "YYYY-MM"
 
-    const isCompleted = session.status === "completed";
+    const isCompleted = session.status === "completed" || session.status === "compensatory";
     const isUnexcusedAbsent = session.status === "student_absent" && session.absenceType === "unexcused";
     const isApproved = session.approved === true;
 

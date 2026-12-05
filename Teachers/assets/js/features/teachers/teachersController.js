@@ -104,7 +104,7 @@ export function loadTeacherDashboardStats(teacher) {
           return;
         }
 
-        const isCompleted = session.status === "completed";
+        const isCompleted = session.status === "completed" || session.status === "compensatory";
         const isUnexcusedAbsent = session.status === "student_absent" && session.absenceType === "unexcused";
         const isApproved = session.approved === true;
         
@@ -341,7 +341,7 @@ export async function checkAndAutoArchivePreviousMonth(teacher = null, force = f
             return;
           }
 
-          const isCompleted = session.status === "completed";
+          const isCompleted = session.status === "completed" || session.status === "compensatory";
           const isUnexcusedAbsent = session.status === "student_absent" && session.absenceType === "unexcused";
           const isApproved = session.approved === true;
 
@@ -397,7 +397,7 @@ export async function checkAndAutoArchivePreviousMonth(teacher = null, force = f
           sessions.forEach(sess => {
             const sessRef = doc(db, "sessions", sess.id);
             const isTrial = sess.type === "trial" || sess.sessionType === "trial" || sess.isTrial === true;
-            const isCompleted = sess.status === "completed";
+            const isCompleted = sess.status === "completed" || sess.status === "compensatory";
             const isUnexcusedAbsent = sess.status === "student_absent" && sess.absenceType === "unexcused";
             const isApproved = sess.approved === true;
             const isTrialSubscribed = isTrial ? sess.trialSubscribed === true : true;
@@ -496,7 +496,7 @@ export async function checkAndAutoArchivePreviousMonth(teacher = null, force = f
             if (isTrial && (sess.approved !== true || sess.trialSubscribed !== true)) return;
             if (sess.approved !== true) return;
 
-            const isCompleted = sess.status === "completed";
+            const isCompleted = sess.status === "completed" || sess.status === "compensatory";
             const isUnexcusedAbsent = sess.status === "student_absent" && sess.absenceType === "unexcused";
             if (!isCompleted && !isUnexcusedAbsent) return;
 

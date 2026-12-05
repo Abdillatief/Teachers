@@ -467,6 +467,7 @@ function renderArchiveReconciliationTable() {
           <div style="font-size: 0.75rem; color: var(--text-muted);">
             ${item.recomputedHours} س (${item.recomputedSessionsCount} حصة)
           </div>
+          ${item.missedCompensatorySessions?.length ? `<div style="font-size: 0.72rem; color: #b91c1c; font-weight: 800; margin-top: 0.15rem;" title="حصص تعويضية معتمدة لم تُحتسب في الراتب المؤرشف">منها ${item.missedCompensatorySessions.length} حصة تعويضية غير محتسبة (${item.missedCompensatoryAmount.toLocaleString()} ج.م)</div>` : ''}
         </td>
 
         <td>
