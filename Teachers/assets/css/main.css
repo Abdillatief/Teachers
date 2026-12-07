@@ -6,6 +6,14 @@
   padding: 0;
 }
 
+/* Keep Android WebView from font-boosting text and then shrinking the whole
+   page to fit (which made inner pages look zoomed out and uneven). */
+html {
+  -webkit-text-size-adjust: 100%;
+  -moz-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   font-family: 'IBM Plex Sans Arabic', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: var(--bg-primary);
