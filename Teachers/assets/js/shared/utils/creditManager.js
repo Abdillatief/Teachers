@@ -58,6 +58,45 @@ export async function getStudentActivePackage(studentId) {
   return null;
 }
 
+function packageRecencyTime(pkg) {
+  return (pkg?.updatedAt?.seconds || pkg?.createdAt?.seconds || 0);
+}
+
+/**
+ * الباقة السارية على الطالب: النشطة أولاً، وإلا آخر باقة غير مؤرشفة
+ * (منتهية 0 أو في العجز < 0). الباقة المؤرشفة لا تُستخدم أبدًا لأنها لعهد سابق.
+ */
+function pickCurrentPackage(packages) {
+  if (!Array.isArray(packages) || packages.length === 0) return null;
+  const sorted = [...packages].sort((a, b) => packageRecencyTime(b) - packageRecencyTime(a));
+  const active = sorted.find(p => p.status === 'active');
+  if (active) return active;
+  const current = sorted.filter(p => p.status !== 'archived');
+  return current[0] || null;
+}
+
+/**
+ * يجلب الباقة التي يجب أن تُخصم منها الحصة (حتى لو نفد رصيدها أو أصبح سالبًا)،
+ * فلا تتوقف الحصص عن الخصم بمجرد وصول الرصيد إلى 0.
+ * @param {string} studentId
+ */
+export async function getStudentCurrentPackage(studentId) {
+  if (!studentId) return null;
+  try {
+    const q = query(
+      collection(db, "studentPackages"),
+      where("studentId", "==", studentId)
+    );
+    const snap = await getDocs(q);
+    const packages = [];
+    snap.forEach(docSnap => packages.push({ id: docSnap.id, ...docSnap.data() }));
+    return pickCurrentPackage(packages);
+  } catch (err) {
+    console.error("Error fetching current package for student:", studentId, err);
+  }
+  return null;
+}
+
 /**
  * Deduct 1 credit from student's active package upon completed session or unexcused absence.
  * Supports negative credit overdraft (e.g. 0 -> -1 -> -2), never blocks session recording,
@@ -86,8 +125,8 @@ export async function deductSessionCredit({
 }) {
   if (!studentId) return { success: false, reason: 'missing_student_id' };
 
-  // Only deduct credit for completed sessions or unexcused student absence
-  const shouldDeduct = status === "completed" || (status === "student_absent" && absenceType === "unexcused");
+  // Only deduct credit for completed sessions, compensatory makeup lessons, or unexcused student absence
+  const shouldDeduct = status === "completed" || status === "compensatory" || (status === "student_absent" && absenceType === "unexcused");
   if (!shouldDeduct) {
     return { success: true, deducted: false, message: 'no_deduction_needed' };
   }
@@ -96,7 +135,8 @@ export async function deductSessionCredit({
   const effectiveTeacherName = teacherName || actor.name || 'المعلم';
 
   try {
-    let activePkg = await getStudentActivePackage(studentId);
+    // الباقة الحالية حتى لو كانت منتهية/سالبة، وإلا تُكتب الحصة كدين على مستند الطالب فقط
+    let activePkg = await getStudentCurrentPackage(studentId);
     let packageId = activePkg ? activePkg.id : null;
     let packageName = activePkg ? activePkg.packageName : 'باقة عامة';
 
@@ -119,6 +159,12 @@ export async function deductSessionCredit({
     const newUsedLessons = currentUsed + 1;
     const isOverdraft = newRemainingCredits < 0;
     const isExhausted = newRemainingCredits <= 0;
+    // باقة بانتظار السداد تبقى كما هي طالما فيها رصيد؛ حالتها المالية من اختصاص الإدارة
+    const nextPackageStatus = isOverdraft
+      ? "overdraft"
+      : (newRemainingCredits === 0
+        ? "expired"
+        : (activePkg?.status === "pending_payment" ? "pending_payment" : "active"));
 
     // 1. Update Package in Firestore if exists
     if (activePkg) {
@@ -126,7 +172,7 @@ export async function deductSessionCredit({
       await updateDoc(pkgRef, {
         usedLessons: newUsedLessons,
         remainingLessons: newRemainingCredits,
-        status: isOverdraft ? "overdraft" : (newRemainingCredits === 0 ? "expired" : "active"),
+        status: nextPackageStatus,
         updatedAt: serverTimestamp()
       });
     }
@@ -138,6 +184,8 @@ export async function deductSessionCredit({
       reasonText = `خصم حصة بعد نفاد الرصيد (تسجيل دين حصص: الرصيد الآن ${newRemainingCredits})`;
     } else if (newRemainingCredits === 0) {
       reasonText = `خصم الحصة الأخيرة ونفاد رصيد الباقة بالكامل (0 متبقي)`;
+    } else if (status === "compensatory") {
+      reasonText = `خصم رصيد لحضور حصة تعويضية (${sessionId || 'حصة'})`;
     } else {
       reasonText = status === "completed" 
         ? `خصم رصيد لحضور حصة مكتملة (${sessionId || 'حصة'})`
@@ -286,8 +334,8 @@ export async function reverseSessionCredit({
       || (parseFloat(l.changeAmount) < 0)
     ) || sessionLogs[0];
 
-    // طبّق الاسترداد على الباقة النشطة الحالية إن وُجدت، وإلا على باقة السجل القديمة
-    const activePkg = await getStudentActivePackage(studentId);
+    // طبّق الاسترداد على الباقة الحالية (حتى لو منتهية/سالبة)، وإلا على باقة السجل القديمة
+    const activePkg = await getStudentCurrentPackage(studentId);
     const packageId = activePkg?.id || deductionLog?.packageId || '';
 
     let previousCredits = 0;
@@ -851,7 +899,7 @@ export async function adjustStudentCredits({
     if (pSnap.exists()) pkg = { id: pSnap.id, ...pSnap.data() };
   }
   if (!pkg) {
-    pkg = await getStudentActivePackage(studentId);
+    pkg = await getStudentCurrentPackage(studentId);
   }
 
   let previousCredits = 0;
@@ -1006,11 +1054,12 @@ export async function syncStudentBalance(studentId) {
       latestPackage = allPkgs[0];
     }
 
+    // الباقة السارية تشمل المنتهية/السائبة الرصيد، لأن الدين يُسجل عليها
+    const currentPackage = pickCurrentPackage(allPkgs);
+
     // Determine current student remaining credits
-    if (activePackage) {
-      remainingLessonsConsolidated = parseInt(activePackage.remainingLessons) || 0;
-    } else if (latestPackage) {
-      remainingLessonsConsolidated = parseInt(latestPackage.remainingLessons) || 0;
+    if (currentPackage) {
+      remainingLessonsConsolidated = parseInt(currentPackage.remainingLessons) || 0;
     } else {
       // Check student doc
       const sSnap = await getDoc(doc(db, "students", studentId));
@@ -1044,7 +1093,7 @@ export async function syncStudentBalance(studentId) {
     } catch (e) {
       console.warn("Could not read academy pricing settings:", e);
     }
-    const unitPrice = resolveSessionUnitPrice(activePackage || latestPackage, pricingSettings);
+    const unitPrice = resolveSessionUnitPrice(currentPackage || latestPackage, pricingSettings);
     const pricingWarning = unitPrice === null && overdraftLessons > 0;
     if (pricingWarning) {
       console.warn(`No valid session price for student ${studentId}; overdraft debt left unpriced.`);
@@ -1052,7 +1101,7 @@ export async function syncStudentBalance(studentId) {
     const overdraftMonetaryDebt = unitPrice === null ? 0 : overdraftLessons * unitPrice;
     const totalDebt = unpaidInvoices + overdraftMonetaryDebt;
 
-    const displayPackage = activePackage || latestPackage;
+    const displayPackage = currentPackage || latestPackage;
 
     // 3. Write / update studentBalances/{studentId}
     const balanceRef = doc(db, "studentBalances", studentId);
@@ -1098,7 +1147,7 @@ export async function syncStudentBalance(studentId) {
         subscriptionStatus: isOverdraft ? 'overdraft' : (remainingLessonsConsolidated === 0 ? 'expired' : 'active'),
         paymentStatus: (isExhausted || totalDebt > 0) ? 'unpaid' : 'paid',
         paymentStatusReason: balancePayload.paymentStatusReason,
-        packageStatus: activePackage ? 'active' : (isOverdraft ? 'overdraft' : (totalLessonsAll > 0 ? 'completed' : 'none')),
+        packageStatus: currentPackage ? (isOverdraft ? 'overdraft' : (remainingLessonsConsolidated === 0 ? 'completed' : 'active')) : (totalLessonsAll > 0 ? 'completed' : 'none'),
         updatedAt: serverTimestamp()
       });
     } catch (e) {
@@ -1279,6 +1328,159 @@ export async function migrateLegacySubscriptionsToPackages(actor = { uid: 'admin
   } catch (err) {
     console.error("Migration fatal error:", err);
     result.errors.push({ general: err.message });
+  }
+
+  return result;
+}
+
+/**
+ * تسوية أرصدة الطلاب: يخصم من الباقة الحالية أي حصة مستحقة (حضور/تعويضية/
+ * غياب غير مبرر) اتسجلت داخل عمر الباقة وليس لها قيد خصم في lessonCreditsLogs.
+ * هذا يعالج الحصص التي سُجلت أيام كان الخصم يتوقف عند نفاد الباقة.
+ * إعادة التشغيل آمنة: كل حصة تُسجَّل قيد خصم واحد وإعادة الفحص لا تكرره.
+ *
+ * @param {Object} params
+ * @param {Object} [params.actor] - { uid, name }
+ */
+export async function repairUndeductedSessionCredits({
+  actor = { uid: 'admin', name: 'الإدارة' }
+} = {}) {
+  const result = { studentsChecked: 0, packagesUpdated: 0, sessionsRepaired: 0, errors: [] };
+
+  const toMillis = (value) => {
+    if (!value) return 0;
+    if (typeof value === 'number') return value;
+    if (typeof value.toMillis === 'function') return value.toMillis();
+    if (value.seconds) return value.seconds * 1000;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  try {
+    const logsSnap = await getDocs(collection(db, "lessonCreditsLogs"));
+    const loggedSessionIds = new Set();
+    logsSnap.forEach(d => {
+      const log = d.data();
+      if (log.sessionId) loggedSessionIds.add(log.sessionId);
+    });
+
+    const pkgsSnap = await getDocs(collection(db, "studentPackages"));
+    const packagesByStudent = new Map();
+    pkgsSnap.forEach(d => {
+      const pkg = { id: d.id, ...d.data() };
+      if (!pkg.studentId) return;
+      const list = packagesByStudent.get(pkg.studentId) || [];
+      list.push(pkg);
+      packagesByStudent.set(pkg.studentId, list);
+    });
+
+    for (const [studentId, packages] of packagesByStudent.entries()) {
+      const pkg = pickCurrentPackage(packages);
+      if (!pkg) continue;
+      result.studentsChecked++;
+
+      try {
+        const sessionsSnap = await getDocs(query(
+          collection(db, "sessions"),
+          where("studentId", "==", studentId)
+        ));
+        const pkgCreatedAt = toMillis(pkg.createdAt);
+        const missing = [];
+
+        sessionsSnap.forEach(d => {
+          const session = { id: d.id, ...d.data() };
+          if (session.isTrial || session.type === 'trial') return;
+          // حصص المشرف غير المعتمدة لا تُخصم من رصيد الطالب أصلًا.
+          // الحصة التعويضية تُنشأ كموعد مجدول غير معتمد ثم تُعتمد عند تسجيلها فعليًا.
+          if (session.approved === false && !(session.status === 'compensatory' && session.compensationStatus === 'completed')) return;
+          const billable = session.status === 'completed' ||
+            session.status === 'compensatory' ||
+            (session.status === 'student_absent' && session.absenceType === 'unexcused');
+          if (!billable) return;
+          if (loggedSessionIds.has(session.id)) return;
+          if (pkg.startDate && session.date && session.date < pkg.startDate) return;
+          // حصة مسجلة قبل إنشاء الباقة تخص عهدًا سابقًا (باقة أخرى أو النظام القديم)
+          const sessionCreatedAt = toMillis(session.createdAt);
+          if (pkgCreatedAt && sessionCreatedAt && sessionCreatedAt < pkgCreatedAt) return;
+          missing.push(session);
+        });
+
+        if (missing.length === 0) continue;
+
+        const previousCredits = parseInt(pkg.remainingLessons, 10) || 0;
+        const newRemainingCredits = previousCredits - missing.length;
+        const newUsedLessons = (parseInt(pkg.usedLessons, 10) || 0) + missing.length;
+        const isOverdraft = newRemainingCredits < 0;
+        const nextStatus = isOverdraft
+          ? 'overdraft'
+          : (newRemainingCredits === 0
+            ? 'expired'
+            : (pkg.status === 'pending_payment' ? 'pending_payment' : 'active'));
+
+        await updateDoc(doc(db, "studentPackages", pkg.id), {
+          usedLessons: newUsedLessons,
+          remainingLessons: newRemainingCredits,
+          status: nextStatus,
+          updatedAt: serverTimestamp()
+        });
+
+        for (const session of missing) {
+          const logRef = doc(collection(db, "lessonCreditsLogs"));
+          const reasonText = isOverdraft
+            ? `تسوية رصيد: حصة مسجلة بعد نفاد الباقة (الدين الآن ${Math.abs(newRemainingCredits)} حصة)`
+            : `تسوية رصيد: خصم حصة مسجلة بدون خصم سابق (${session.date || 'حصة'})`;
+          await setDoc(logRef, {
+            id: logRef.id,
+            studentId,
+            studentName: pkg.studentName || session.studentName || 'طالب',
+            packageId: pkg.id,
+            packageName: pkg.packageName || '',
+            sessionId: session.id,
+            teacherId: session.teacherId || '',
+            teacherName: session.teacherName || '',
+            changeAmount: -1,
+            previousCredits,
+            newCredits: newRemainingCredits,
+            actionType: 'session_deduction_repair',
+            action: 'session_deduction_repair',
+            reason: reasonText,
+            description: reasonText,
+            isOverdraft: newRemainingCredits < 0,
+            performedBy: actor.uid || 'admin',
+            performedByName: actor.name || 'الإدارة',
+            timestamp: serverTimestamp(),
+            createdAt: serverTimestamp()
+          });
+          loggedSessionIds.add(session.id);
+        }
+
+        try {
+          const sRef = doc(db, "students", studentId);
+          const sSnap = await getDoc(sRef);
+          if (sSnap.exists()) {
+            await updateDoc(sRef, {
+              remainingLessons: newRemainingCredits,
+              usedLessons: newUsedLessons,
+              subscriptionStatus: isOverdraft ? 'overdraft' : (newRemainingCredits === 0 ? 'expired' : 'active'),
+              updatedAt: serverTimestamp()
+            });
+          }
+        } catch (studentErr) {
+          console.warn(`Could not update student doc during repair for ${studentId}:`, studentErr);
+        }
+
+        await syncStudentBalance(studentId);
+        await syncStudentOperationalSummary(studentId);
+
+        result.sessionsRepaired += missing.length;
+        result.packagesUpdated++;
+      } catch (studentErr) {
+        result.errors.push({ studentId, error: studentErr?.message || String(studentErr) });
+      }
+    }
+  } catch (err) {
+    console.error("Error in repairUndeductedSessionCredits:", err);
+    result.errors.push({ general: err?.message || String(err) });
   }
 
   return result;

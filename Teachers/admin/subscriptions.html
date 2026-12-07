@@ -172,6 +172,9 @@
             <button class="btn btn-secondary" id="btnMigrateLegacySubs" style="gap: 0.35rem; font-weight: 700; color: var(--primary-color); border-color: var(--primary-color);" title="ترحيل الاشتراكات القديمة لنظام الباقات الجديد">
               <i data-lucide="refresh-cw" style="width:16px;height:16px;"></i> ترحيل القديم
             </button>
+            <button class="btn btn-secondary" id="btnRepairUnchargedSessions" style="gap: 0.35rem; font-weight: 700; color: var(--danger); border-color: rgba(239,68,68,0.45);" title="خصم الحصص المسجلة قبل إصلاح نفاد الباقة ولم تُخصم من رصيد الطالب">
+              <i data-lucide="alert-triangle" style="width:16px;height:16px;"></i> تسوية الحصص غير المخصومة
+            </button>
           </div>
         </div>
 
@@ -1207,7 +1210,8 @@
       assignPackageToStudent, 
       adjustStudentCredits, 
       syncStudentBalance, 
-      migrateLegacySubscriptionsToPackages 
+      migrateLegacySubscriptionsToPackages,
+      repairUndeductedSessionCredits
     } from '../assets/js/shared/utils/creditManager.js';
     import { openWhatsAppReminderWidget, renderWarningCountBadge, generateWhatsAppMessage } from '../assets/js/shared/utils/whatsappWidget.js';
     import { logAuditLog } from '../assets/js/shared/utils/activityLogger.js';
@@ -3295,6 +3299,29 @@
           });
 
           Toast.success(`اكتملت العملية: تم إنشاء ${res.created} باقة بنجاح! (تم تخطي ${res.skipped} باقة موجودة بالفعل)`);
+        });
+      });
+
+      // تسوية الحصص التي سُجلت قبل إصلاح نفاد الباقة ولم تُخصم من الرصيد
+      document.getElementById('btnRepairUnchargedSessions')?.addEventListener('click', () => {
+        showCustomConfirm("سيتم فحص الحصص المسجلة وخصم أي حصة مستحقة لم تُخصم من رصيد الطالب (الحضور والتعويضية والغياب غير المبرر داخل عمر الباقة الحالية فقط). الخصومات المسجلة سابقاً لن تتكرر. هل تريد المتابعة؟", async () => {
+          Toast.info("جاري فحص أرصدة الطلاب وتسوية الحصص غير المخصومة...");
+          const res = await repairUndeductedSessionCredits({
+            actor: {
+              uid: auth.currentUser?.uid || 'admin',
+              name: auth.currentUser?.displayName || 'الإدارة'
+            }
+          });
+
+          if (res.sessionsRepaired > 0) {
+            Toast.success(`تمت التسوية: خصم ${res.sessionsRepaired} حصة من ${res.packagesUpdated} باقة (تم فحص ${res.studentsChecked} طالب).`);
+          } else {
+            Toast.success(`لا توجد حصص غير مخصومة. تم فحص ${res.studentsChecked} طالب وكل الأرصدة سليمة.`);
+          }
+          if (res.errors?.length) {
+            console.warn('أخطاء أثناء التسوية:', res.errors);
+            Toast.warning(`تعذّرت تسوية ${res.errors.length} حالة، راجع Console للتفاصيل.`);
+          }
         });
       });
 
